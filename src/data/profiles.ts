@@ -9,6 +9,14 @@ export type ProfileRecord = {
 
 export async function usernameIsTaken(username: string) {
   const normalized = username.trim().toLowerCase();
+  const { data: rpcResult, error: rpcError } = await supabase.rpc('is_username_taken', {
+    candidate: normalized,
+  });
+
+  if (!rpcError && typeof rpcResult === 'boolean') {
+    return { taken: rpcResult, couldNotCheck: false as const };
+  }
+
   const { data, error } = await supabase
     .from('profiles')
     .select('id')
@@ -70,7 +78,7 @@ export async function ensureStudentProfile(input: {
 function mapProfileError(message: string) {
   const lower = message.toLowerCase();
   if (lower.includes('username') && (lower.includes('unique') || lower.includes('duplicate'))) {
-    return 'That username is already taken. Choose another one.';
+    return 'This username is already taken. Please use a different username.';
   }
   return message;
 }

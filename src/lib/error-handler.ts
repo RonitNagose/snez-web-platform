@@ -55,16 +55,40 @@ export function mapAuthError(message: string, _context: 'login' | 'signup') {
   const lower = message.toLowerCase();
 
   if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
-    return 'Incorrect email or password. Check your details and try again.';
+    return 'Incorrect email or password. Please check your details and try again.';
   }
   if (lower.includes('email not confirmed')) {
-    return 'Please confirm your email before signing in.';
+    return 'Please verify your email using the link sent to your inbox before logging in.';
   }
   if (lower.includes('user already registered') || lower.includes('already been registered')) {
-    return 'An account with this email already exists. Sign in instead.';
+    return 'An account with this email already exists. Please log in instead.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many')) {
-    return 'Too many attempts. Please wait a moment and try again.';
+  if (
+    lower.includes('unable to validate email') ||
+    lower.includes('email_address_invalid') ||
+    lower.includes('invalid email')
+  ) {
+    return 'Please enter a valid email address (for example: you@college.edu).';
+  }
+  if (
+    lower.includes('password should be at least') ||
+    lower.includes('weak_password') ||
+    lower.includes('weak password')
+  ) {
+    return 'Your password is too weak. Please use at least 8 characters with letters and numbers.';
+  }
+  if (lower.includes('signups not allowed') || lower.includes('signup_disabled')) {
+    return 'New account signups are currently paused. Please contact your campus admin.';
+  }
+  if (
+    lower.includes('database error saving new user') ||
+    lower.includes('profiles_username_key') ||
+    (lower.includes('username') && (lower.includes('unique') || lower.includes('duplicate')))
+  ) {
+    return 'This username is already taken. Please use a different username.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many') || lower.includes('security purposes')) {
+    return 'Too many attempts right now. Please wait a minute and try again.';
   }
 
   return getFriendlyErrorMessage(new Error(message), 'auth');
