@@ -7,6 +7,7 @@ import { AppThemeProvider } from '@/hooks/use-app-theme';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { configError } from '@/lib/supabase';
 import { AdminPage } from '@/pages/AdminPage';
+import { CanteenAdminPage } from '@/pages/CanteenAdminPage';
 import { DocumentViewerPage } from '@/pages/DocumentViewerPage';
 import { EventDetailsPage } from '@/pages/EventDetailsPage';
 import { FeedbackPage } from '@/pages/FeedbackPage';
@@ -59,6 +60,17 @@ function PublicOnlyRoute({ children }: { children: ReactNode }) {
   if (!isReady) return <AuthLoadingView />;
   if (session) return <Navigate to="/" replace />;
   return <>{children}</>;
+}
+
+function CanteenOwnerRoute() {
+  const { isReady, session } = useAuth();
+  if (!isReady) return <AuthLoadingView />;
+  if (!session) return <CanteenAdminPage />;
+  return (
+    <AppShell hideBottomNav>
+      <CanteenAdminPage />
+    </AppShell>
+  );
 }
 
 export default function App() {
@@ -186,6 +198,7 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route path="/canteen-admin" element={<CanteenOwnerRoute />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

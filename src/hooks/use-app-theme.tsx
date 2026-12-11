@@ -26,7 +26,7 @@ export function AppThemeProvider({ children }: PropsWithChildren) {
     } catch {
       // Ignore storage errors
     }
-    return true;
+    return false;
   });
 
   useEffect(() => {

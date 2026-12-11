@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   Moon,
   ShieldCheck,
+  Store,
   Sun,
   User,
   UtensilsCrossed,
@@ -19,6 +20,7 @@ import { fetchUnreadNotificationCount } from '@/data/notifications';
 import { useAdminCheck } from '@/hooks/use-admin-check';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useAuth } from '@/hooks/use-auth';
+import { useCanteenOwnerCheck } from '@/hooks/use-canteen-owner';
 
 type AppShellProps = {
   children: ReactNode;
@@ -30,6 +32,7 @@ export function AppShell({ children, hideBottomNav = false }: AppShellProps) {
   const navigate = useNavigate();
   const { session, signOut } = useAuth();
   const { isAdmin } = useAdminCheck();
+  const { isOwner } = useCanteenOwnerCheck();
   const { isDark, setTheme } = useAppTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -204,6 +207,20 @@ export function AppShell({ children, hideBottomNav = false }: AppShellProps) {
                       }}>
                       <ShieldCheck size={18} />
                       <span>Admin Panel</span>
+                      <ChevronRight size={15} color="var(--muted)" />
+                    </button>
+                  )}
+
+                  {isOwner && (
+                    <button
+                      type="button"
+                      className="snez-menu-item accent"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigate('/canteen-admin');
+                      }}>
+                      <Store size={18} />
+                      <span>Canteen Dashboard</span>
                       <ChevronRight size={15} color="var(--muted)" />
                     </button>
                   )}

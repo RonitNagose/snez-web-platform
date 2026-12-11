@@ -48,7 +48,13 @@ export function LoginPage() {
         return;
       }
 
-      navigate('/', { replace: true });
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', data.session.user.id)
+        .maybeSingle<{ role: string | null }>();
+
+      navigate(profile?.role === 'canteen_owner' ? '/canteen-admin' : '/', { replace: true });
     } catch (error) {
       setFormError(getFriendlyErrorMessage(error, 'auth', 'Login request failed'));
     } finally {

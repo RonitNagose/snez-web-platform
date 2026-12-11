@@ -14,10 +14,25 @@ import {
   Search,
   Send,
   ShieldAlert,
+  Store,
   Trash2,
   UploadCloud,
+  UserPlus,
   X,
 } from 'lucide-react';
+
+import {
+  assignCanteenToOwnerAsAdmin,
+  createCanteenAsAdmin,
+  createCanteenOwnerAsAdmin,
+  fetchAllCanteensAdmin,
+  fetchCanteenOwnersAdmin,
+  setCanteenOwnerActiveAsAdmin,
+  updateCanteenDetails,
+  uploadCanteenImage,
+  type CampusCanteen,
+  type CanteenOwnerRecord,
+} from '@/data/food';
 
 import {
   deleteFeedbackAsAdmin,
@@ -48,7 +63,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { getFriendlyErrorMessage } from '@/lib/error-handler';
 import { supabase } from '@/lib/supabase';
 
-type AdminSection = 'overview' | 'materials' | 'upload' | 'notifications' | 'feedback';
+type AdminSection = 'overview' | 'materials' | 'upload' | 'notifications' | 'feedback' | 'canteens';
 
 export function AdminPage() {
   const navigate = useNavigate();
@@ -130,6 +145,7 @@ export function AdminPage() {
             ['upload', 'Upload PDFs', <UploadCloud key="u" size={15} />],
             ['notifications', 'Notifications', <Bell key="n" size={15} />],
             ['feedback', 'Feedback', <MessageSquare key="f" size={15} />],
+            ['canteens', 'Canteens & Owners', <Store key="c" size={15} />],
           ] as const
         ).map(([key, label, icon]) => (
           <button
@@ -174,6 +190,7 @@ export function AdminPage() {
       )}
       {section === 'notifications' && <AdminNotifications onNotice={setNotice} />}
       {section === 'feedback' && <AdminFeedback onNotice={setNotice} />}
+      {section === 'canteens' && <AdminCanteens onNotice={setNotice} />}
     </div>
   );
 }
@@ -1279,6 +1296,449 @@ function AdminFeedback({ onNotice }: { onNotice: (m: string) => void }) {
           </div>
         </article>
       ))}
+    </div>
+  );
+}
+
+function AdminCanteens({ onNotice }: { onNotice: (m: string) => void }) {
+  const [canteens, setCanteens] = useState<CampusCanteen[]>([]);
+  const [owners, setOwners] = useState<CanteenOwnerRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Create Canteen form
+  const [canteenName, setCanteenName] = useState('');
+  const [canteenDesc, setCanteenDesc] = useState('');
+  const [canteenPrep, setCanteenPrep] = useState('15–20 min');
+  const [canteenImageUrl, setCanteenImageUrl] = useState('');
+  const [canteenImageFile, setCanteenImageFile] = useState<File | null>(null);
+  const [creatingCanteen, setCreatingCanteen] = useState(false);
+
+  // Create Owner form
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
+  const [ownerCanteenId, setOwnerCanteenId] = useState('');
+  const [creatingOwner, setCreatingOwner] = useState(false);
+  const [busyOwnerId, setBusyOwnerId] = useState('');
+  const [busyCanteenId, setBusyCanteenId] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const [canteenList, ownerList] = await Promise.all([
+        fetchAllCanteensAdmin(),
+        fetchCanteenOwnersAdmin(),
+      ]);
+      setCanteens(canteenList);
+      setOwners(ownerList);
+    } catch (err) {
+      setErrorMsg(getFriendlyErrorMessage(err, 'loading', 'Could not load canteens & owners.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleCreateCanteen = async (e: FormEvent) => {
+    e.preventDefault();
+    if (creatingCanteen) return;
+    setErrorMsg('');
+    if (canteenName.trim().length < 2) {
+      setErrorMsg('Enter a canteen name (at least 2 characters).');
+      return;
+    }
+
+    setCreatingCanteen(true);
+    try {
+      let created = await createCanteenAsAdmin({
+        name: canteenName,
+        description: canteenDesc,
+        imageUrl: canteenImageUrl,
+        preparationTime: canteenPrep,
+        isOpen: true,
+      });
+
+      if (canteenImageFile) {
+        const uploadedUrl = await uploadCanteenImage(created.id, canteenImageFile);
+        created = await updateCanteenDetails(created.id, { imageUrl: uploadedUrl });
+      }
+
+      setCanteens((curr) => [...curr, created]);
+      setCanteenName('');
+      setCanteenDesc('');
+      setCanteenPrep('15–20 min');
+      setCanteenImageUrl('');
+      setCanteenImageFile(null);
+      onNotice(`Canteen "${created.name}" created.`);
+    } catch (err) {
+      setErrorMsg(getFriendlyErrorMessage(err, 'save', 'Could not create canteen.'));
+    } finally {
+      setCreatingCanteen(false);
+    }
+  };
+
+  const handleCreateOwner = async (e: FormEvent) => {
+    e.preventDefault();
+    if (creatingOwner) return;
+    setErrorMsg('');
+
+    if (ownerName.trim().length < 2) {
+      setErrorMsg('Enter the owner full name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail.trim())) {
+      setErrorMsg('Enter a valid owner email address.');
+      return;
+    }
+    if (ownerPassword.length < 8) {
+      setErrorMsg('Owner password must be at least 8 characters.');
+      return;
+    }
+
+    setCreatingOwner(true);
+    try {
+      const created = await createCanteenOwnerAsAdmin({
+        fullName: ownerName.trim(),
+        email: ownerEmail.trim().toLowerCase(),
+        password: ownerPassword,
+        canteenId: ownerCanteenId || null,
+      });
+      await load();
+      setOwnerName('');
+      setOwnerEmail('');
+      setOwnerPassword('');
+      setOwnerCanteenId('');
+      onNotice(`Created owner account for ${created.fullName} (${created.email}).`);
+    } catch (err) {
+      setErrorMsg(getFriendlyErrorMessage(err, 'save', 'Could not create owner account.'));
+    } finally {
+      setCreatingOwner(false);
+    }
+  };
+
+  const handleAssignCanteen = async (ownerUserId: string, nextCanteenId: string) => {
+    setBusyOwnerId(ownerUserId);
+    setErrorMsg('');
+    try {
+      await assignCanteenToOwnerAsAdmin(ownerUserId, nextCanteenId || null);
+      await load();
+      onNotice('Updated canteen owner assignment.');
+    } catch (err) {
+      setErrorMsg(getFriendlyErrorMessage(err, 'save', 'Could not assign canteen.'));
+    } finally {
+      setBusyOwnerId('');
+    }
+  };
+
+  const handleToggleOwnerActive = async (owner: CanteenOwnerRecord) => {
+    setBusyOwnerId(owner.userId);
+    setErrorMsg('');
+    try {
+      const updated = await setCanteenOwnerActiveAsAdmin(owner.userId, !owner.isActive);
+      setOwners((curr) => curr.map((o) => (o.userId === updated.userId ? updated : o)));
+      onNotice(
+        updated.isActive
+          ? `Activated owner ${updated.fullName}.`
+          : `Deactivated owner ${updated.fullName}.`,
+      );
+    } catch (err) {
+      setErrorMsg(getFriendlyErrorMessage(err, 'save', 'Could not update owner status.'));
+    } finally {
+      setBusyOwnerId('');
+    }
+  };
+
+  const handleToggleCanteenActive = async (canteen: CampusCanteen) => {
+    setBusyCanteenId(canteen.id);
+    setErrorMsg('');
+    try {
+      const updated = await updateCanteenDetails(canteen.id, { isActive: !canteen.isActive });
+      setCanteens((curr) => curr.map((c) => (c.id === updated.id ? updated : c)));
+      onNotice(
+        updated.isActive
+          ? `"${updated.name}" is now active on Campus Eats.`
+          : `"${updated.name}" hidden from Campus Eats.`,
+      );
+    } catch (err) {
+      setErrorMsg(getFriendlyErrorMessage(err, 'save', 'Could not update canteen status.'));
+    } finally {
+      setBusyCanteenId('');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="snez-empty-box">
+        <span className="snez-spinner" />
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 20 }}>
+      {errorMsg && <div className="snez-error-msg">{errorMsg}</div>}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
+        {/* Create Canteen */}
+        <form className="snez-card" style={{ padding: 20 }} onSubmit={(e) => void handleCreateCanteen(e)}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+            <Store size={18} color="var(--accent)" />
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Create Canteen</h3>
+          </div>
+          <div className="snez-form-stack" style={{ gap: 12 }}>
+            <div className="snez-field">
+              <label htmlFor="admin-canteen-name">Canteen Name</label>
+              <input
+                id="admin-canteen-name"
+                type="text"
+                className="snez-input"
+                placeholder="e.g. North Block Cafe"
+                value={canteenName}
+                onChange={(e) => setCanteenName(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <label htmlFor="admin-canteen-desc">Description</label>
+              <input
+                id="admin-canteen-desc"
+                type="text"
+                className="snez-input"
+                placeholder="Hot snacks, sandwiches & coffee"
+                value={canteenDesc}
+                onChange={(e) => setCanteenDesc(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <label htmlFor="admin-canteen-prep">Default Prep Time</label>
+              <input
+                id="admin-canteen-prep"
+                type="text"
+                className="snez-input"
+                placeholder="15–20 min"
+                value={canteenPrep}
+                onChange={(e) => setCanteenPrep(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <label htmlFor="admin-canteen-img-url">Banner Image URL (or upload below)</label>
+              <input
+                id="admin-canteen-img-url"
+                type="url"
+                className="snez-input"
+                placeholder="https://..."
+                value={canteenImageUrl}
+                onChange={(e) => setCanteenImageUrl(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setCanteenImageFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={creatingCanteen}
+            className="snez-btn-primary"
+            style={{ width: '100%', marginTop: 16 }}>
+            {creatingCanteen ? <span className="snez-spinner" /> : 'Create Canteen'}
+          </button>
+        </form>
+
+        {/* Create Owner Account */}
+        <form className="snez-card" style={{ padding: 20 }} onSubmit={(e) => void handleCreateOwner(e)}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+            <UserPlus size={18} color="var(--accent)" />
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Create Canteen Owner</h3>
+          </div>
+          <div className="snez-form-stack" style={{ gap: 12 }}>
+            <div className="snez-field">
+              <label htmlFor="admin-owner-name">Owner Full Name</label>
+              <input
+                id="admin-owner-name"
+                type="text"
+                className="snez-input"
+                placeholder="e.g. Rajesh Verma"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <label htmlFor="admin-owner-email">Owner Login Email</label>
+              <input
+                id="admin-owner-email"
+                type="email"
+                className="snez-input"
+                placeholder="owner@college.edu"
+                value={ownerEmail}
+                onChange={(e) => setOwnerEmail(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <label htmlFor="admin-owner-pass">Temporary Password (8+ chars)</label>
+              <input
+                id="admin-owner-pass"
+                type="password"
+                className="snez-input"
+                placeholder="Min 8 characters"
+                value={ownerPassword}
+                onChange={(e) => setOwnerPassword(e.target.value)}
+              />
+            </div>
+            <div className="snez-field">
+              <label htmlFor="admin-owner-canteen">Assign to Canteen</label>
+              <select
+                id="admin-owner-canteen"
+                className="snez-input"
+                value={ownerCanteenId}
+                onChange={(e) => setOwnerCanteenId(e.target.value)}>
+                <option value="">Unassigned (assign later)</option>
+                {canteens.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={creatingOwner}
+            className="snez-btn-primary"
+            style={{ width: '100%', marginTop: 16 }}>
+            {creatingOwner ? <span className="snez-spinner" /> : 'Create Owner Account'}
+          </button>
+        </form>
+      </div>
+
+      {/* Existing Owners */}
+      <div>
+        <div className="snez-section-head">
+          <h3 className="snez-section-title">Canteen Owners ({owners.length})</h3>
+          <button type="button" className="snez-icon-btn" onClick={() => void load()} aria-label="Refresh">
+            <RefreshCw size={16} />
+          </button>
+        </div>
+
+        {owners.length === 0 ? (
+          <div className="snez-empty-box">
+            <p className="snez-empty-desc">No canteen owners created yet.</p>
+          </div>
+        ) : (
+          <div className="snez-materials-list">
+            {owners.map((owner) => (
+              <div key={owner.userId} className="snez-card" style={{ padding: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>
+                      {owner.fullName}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>{owner.email}</div>
+                  </div>
+                  <span
+                    style={{
+                      borderRadius: 999,
+                      padding: '4px 10px',
+                      fontSize: 11,
+                      fontWeight: 800,
+                      background: owner.isActive ? 'var(--green-light)' : 'var(--red-light)',
+                      color: owner.isActive ? 'var(--green)' : 'var(--red)',
+                    }}>
+                    {owner.isActive ? 'Active' : 'Deactivated'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <select
+                    className="snez-input"
+                    style={{ flex: 1, minHeight: 40, minWidth: 160 }}
+                    disabled={busyOwnerId === owner.userId}
+                    value={owner.canteenId ?? ''}
+                    onChange={(e) => void handleAssignCanteen(owner.userId, e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {canteens.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={busyOwnerId === owner.userId}
+                    className="snez-chip"
+                    style={{ color: owner.isActive ? 'var(--red)' : 'var(--green)' }}
+                    onClick={() => void handleToggleOwnerActive(owner)}>
+                    {owner.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Existing Canteens */}
+      <div>
+        <div className="snez-section-head">
+          <h3 className="snez-section-title">All Canteens ({canteens.length})</h3>
+        </div>
+        <div className="snez-materials-list">
+          {canteens.map((c) => {
+            const assignedOwner = owners.find((o) => o.canteenId === c.id || o.userId === c.ownerId);
+            return (
+              <div key={c.id} className="snez-card" style={{ padding: 15 }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                  {c.imageUrl ? (
+                    <img
+                      src={c.imageUrl}
+                      alt={c.name}
+                      style={{ width: 52, height: 52, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 52,
+                        height: 52,
+                        borderRadius: 12,
+                        background: 'var(--accent-light)',
+                        color: 'var(--accent)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}>
+                      <Store size={22} />
+                    </div>
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>{c.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                      {c.isOpen ? 'Open' : 'Closed'} · {c.preparationTime} ·{' '}
+                      {assignedOwner ? `Owner: ${assignedOwner.fullName}` : 'No owner assigned'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyCanteenId === c.id}
+                    className="snez-chip"
+                    style={{ color: c.isActive ? 'var(--red)' : 'var(--green)' }}
+                    onClick={() => void handleToggleCanteenActive(c)}>
+                    {c.isActive ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
